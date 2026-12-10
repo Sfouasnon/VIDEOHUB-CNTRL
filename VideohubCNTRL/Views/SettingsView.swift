@@ -81,6 +81,19 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("Auto-color tiles from labels", isOn: $store.autoColorTiles)
+                    .accessibilityIdentifier("settings-auto-color-toggle")
+            } header: {
+                Text("Tiles")
+            } footer: {
+                Text("Tiles you haven't customized get a color and icon from their router label "
+                    + "(cameras green, playback orange, records red, and so on). "
+                    + "Anything you set with Customize Tile always wins.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Toggle("Enable surface control", isOn: $bridge.isEnabled)
                     .accessibilityIdentifier("settings-control-toggle")
 

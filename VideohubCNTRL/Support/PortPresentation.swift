@@ -66,12 +66,13 @@ enum PortPresentationResolver {
 /// "Input 7" carry no information and stay on the neutral default.
 enum AutoTileStyle {
     static func style(for label: String, kind: PortKind) -> TileStyle {
+        // Checked first: "SDI 4" is a factory label, not a converter.
+        guard let stem = stem(of: label) else {
+            return TileStyle(accentColor: kind == .source ? .blue : .slate, icon: .genericVideo)
+        }
         let icon = CompanionConfigImport.icon(for: label)
         if let accent = categoryAccent[icon] {
             return TileStyle(accentColor: accent, icon: icon)
-        }
-        guard let stem = stem(of: label) else {
-            return TileStyle(accentColor: kind == .source ? .blue : .slate, icon: icon)
         }
         return TileStyle(accentColor: stemPalette[stableIndex(stem, count: stemPalette.count)], icon: icon)
     }

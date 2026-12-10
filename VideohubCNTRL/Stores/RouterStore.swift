@@ -50,6 +50,7 @@ final class RouterStore {
         static let host = "videohub.host"
         static let reconnectAutomatically = "videohub.reconnectAutomatically"
         static let confirmBeforeTake = "videohub.confirmBeforeTake"
+        static let autoColorTiles = "videohub.autoColorTiles"
     }
 
     var connectionState: RouterConnectionState = .offline
@@ -89,6 +90,13 @@ final class RouterStore {
 
     var confirmBeforeTake: Bool {
         didSet { defaults.set(confirmBeforeTake, forKey: DefaultsKey.confirmBeforeTake) }
+    }
+
+    /// Colors and icons tiles that have no saved customization from their
+    /// router label, so a fresh launch is not a wall of identical blue tiles.
+    /// Saved customizations always win; this only changes the fallback.
+    var autoColorTiles: Bool {
+        didSet { defaults.set(autoColorTiles, forKey: DefaultsKey.autoColorTiles) }
     }
 
     let customizationStore: CustomizationStore
@@ -158,6 +166,9 @@ final class RouterStore {
         confirmBeforeTake = defaults.object(
             forKey: DefaultsKey.confirmBeforeTake
         ) as? Bool ?? false
+        autoColorTiles = defaults.object(
+            forKey: DefaultsKey.autoColorTiles
+        ) as? Bool ?? true
         isDemoMode = demoPortCount != nil
         self.connectionPort = connectionPort
 
@@ -644,7 +655,8 @@ final class RouterStore {
         PortPresentationResolver.fallback(
             kind: .source,
             port: input.id,
-            videohubLabel: input.videohubLabel
+            videohubLabel: input.videohubLabel,
+            autoColor: autoColorTiles
         )
     }
 
@@ -652,7 +664,8 @@ final class RouterStore {
         PortPresentationResolver.fallback(
             kind: .destination,
             port: output.id,
-            videohubLabel: output.videohubLabel
+            videohubLabel: output.videohubLabel,
+            autoColor: autoColorTiles
         )
     }
 

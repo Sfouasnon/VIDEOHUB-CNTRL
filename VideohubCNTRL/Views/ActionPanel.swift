@@ -55,6 +55,15 @@ struct ActionPanel: View {
             .help(store.takeDisabledReason ?? "Send the selected source to the selected destination")
             .padding(.top, 15)
 
+            Toggle("Route on source click", isOn: $store.routeOnSourceClick)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("route-on-click-toggle")
+                .help("Route a source to the selected destination as soon as you click it, without TAKE")
+                .padding(.top, 8)
+
             if let reason = store.takeDisabledReason,
                store.selectedInputID != nil || store.selectedOutputID != nil {
                 Text(reason)

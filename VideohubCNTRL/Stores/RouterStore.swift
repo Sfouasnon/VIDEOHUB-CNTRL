@@ -51,6 +51,7 @@ final class RouterStore {
         static let reconnectAutomatically = "videohub.reconnectAutomatically"
         static let confirmBeforeTake = "videohub.confirmBeforeTake"
         static let autoColorTiles = "videohub.autoColorTiles"
+        static let routeOnSourceClick = "videohub.routeOnSourceClick"
     }
 
     var connectionState: RouterConnectionState = .offline
@@ -98,6 +99,19 @@ final class RouterStore {
     var autoColorTiles: Bool {
         didSet { defaults.set(autoColorTiles, forKey: DefaultsKey.autoColorTiles) }
     }
+
+    /// When on, clicking a source routes it to the selected destination at
+    /// once instead of waiting for TAKE. Off by default: TAKE stays the
+    /// deliberate two-step path unless the operator opts in.
+    var routeOnSourceClick: Bool {
+        didSet { defaults.set(routeOnSourceClick, forKey: DefaultsKey.routeOnSourceClick) }
+    }
+
+    /// True while the selected source is one the operator picked and has not
+    /// taken yet. While false, the source selection mirrors whatever is routed
+    /// to the selected destination, so the panel and source tiles show the
+    /// live route instead of the previous destination's source.
+    @ObservationIgnored private var hasArmedSource = false
 
     let customizationStore: CustomizationStore
     let salvoStore: SalvoStore
@@ -169,6 +183,9 @@ final class RouterStore {
         autoColorTiles = defaults.object(
             forKey: DefaultsKey.autoColorTiles
         ) as? Bool ?? true
+        routeOnSourceClick = defaults.object(
+            forKey: DefaultsKey.routeOnSourceClick
+        ) as? Bool ?? false
         isDemoMode = demoPortCount != nil
         self.connectionPort = connectionPort
 
@@ -213,6 +230,9 @@ final class RouterStore {
             return "Output lock status unavailable"
         case .unlocked, .ownedByThisClient:
             break
+        }
+        if let selectedInputID, routes[selectedOutputID] == selectedInputID {
+            return "Source is already on this destination"
         }
         return nil
     }
@@ -349,11 +369,25 @@ final class RouterStore {
     func selectInput(_ id: PortNumber) {
         guard inputs.contains(where: { $0.id == id }) else { return }
         selectedInputID = id
+        hasArmedSource = true
+
+        guard routeOnSourceClick, selectedOutputID != nil else { return }
+        // Clicking the source that is already on the destination is a no-op,
+        // not an error worth a notice.
+        if let selectedOutputID, routes[selectedOutputID] == id { return }
+        requestTake()
     }
 
     func selectOutput(_ id: PortNumber) {
         guard outputs.contains(where: { $0.id == id }) else { return }
         selectedOutputID = id
+        // Show what this destination is carrying now. A source the operator
+        // picked first (source, then destination) is kept for TAKE, except in
+        // route-on-click mode, where destination clicks only ever show state.
+        if !hasArmedSource || routeOnSourceClick {
+            selectedInputID = routes[id]
+            hasArmedSource = false
+        }
         switch lockState(for: id) {
         case .lockedByOther:
             publishNotice(.information, "Output locked by another controller")
@@ -367,6 +401,7 @@ final class RouterStore {
     func clearSelection() {
         selectedInputID = nil
         selectedOutputID = nil
+        hasArmedSource = false
         isTakeConfirmationPresented = false
     }
 
@@ -842,6 +877,7 @@ final class RouterStore {
         let route = Route(output: selectedOutputID, input: selectedInputID)
         let pending = PendingRoute(route: route)
         pendingRoute = pending
+        hasArmedSource = false
         schedulePendingTimeout(for: pending)
 
         if isDemoMode {
@@ -955,6 +991,7 @@ final class RouterStore {
                 publishNotice(.error, "\(name) rejected")
             } else if pendingRoute != nil {
                 cancelPendingRoute()
+                showLiveSourceForSelectedOutput()
                 publishNotice(.error, "Route rejected")
             } else {
                 publishNotice(.error, "Videohub rejected a command")
@@ -1044,6 +1081,12 @@ final class RouterStore {
                   let input = PortNumber(protocolIndex: inputIndex) else { continue }
             routes[output] = input
 
+            // Keep the source highlight on the live route for the selected
+            // destination, including changes made by another controller.
+            if output == selectedOutputID, !hasArmedSource {
+                selectedInputID = input
+            }
+
             if let pendingRoute, pendingRoute.route.output == output {
                 let expectedInput = pendingRoute.route.input
                 cancelPendingRoute()
@@ -1085,6 +1128,7 @@ final class RouterStore {
         locks = [:]
         selectedInputID = nil
         selectedOutputID = nil
+        hasArmedSource = false
         styleSelection.removeAll()
         cancelPendingRoute()
         cancelPendingSalvo()
@@ -1139,8 +1183,16 @@ final class RouterStore {
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             guard !Task.isCancelled, self?.pendingRoute?.id == pending.id else { return }
             self?.pendingRoute = nil
+            self?.showLiveSourceForSelectedOutput()
             self?.publishNotice(.error, "No route confirmation received")
         }
+    }
+
+    /// After a rejected or unconfirmed take, put the source highlight back on
+    /// what the router actually carries rather than the source that failed.
+    private func showLiveSourceForSelectedOutput() {
+        guard !hasArmedSource, let selectedOutputID else { return }
+        selectedInputID = routes[selectedOutputID]
     }
 
     private func cancelPendingRoute() {

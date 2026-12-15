@@ -78,6 +78,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings-reconnect-toggle")
                 Toggle("Confirm before TAKE", isOn: $store.confirmBeforeTake)
                     .accessibilityIdentifier("settings-confirm-toggle")
+                Toggle("Route on source click (skip TAKE)", isOn: $store.routeOnSourceClick)
+                    .accessibilityIdentifier("settings-route-on-click-toggle")
             }
 
             Section {

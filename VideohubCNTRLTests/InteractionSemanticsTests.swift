@@ -140,12 +140,124 @@ struct InteractionSemanticsTests {
         #expect(store.presentation(for: store.inputs[0]).displayName == "Changed Router Label")
     }
 
+    @Test("Selecting a destination highlights the source it carries now")
+    func destinationSelectionShowsLiveSource() {
+        let store = makeDemoStore()
+        let topLeft = PortNumber(protocolIndex: 0)!
+        let topRight = PortNumber(protocolIndex: 1)!
+        let atemOut = PortNumber(protocolIndex: 5)!
+        store.clearSelection()
+
+        store.selectOutput(topLeft)
+        store.selectInput(atemOut)
+        store.requestTake()
+        store.applyProtocolEvent(.videoOutputRouting([0: 5]))
+        #expect(store.selectedInputID == atemOut)
+
+        store.selectOutput(topRight)
+        #expect(store.selectedInputID == store.route(for: topRight))
+        #expect(store.selectedInputID != atemOut)
+        #expect(!store.canTake)
+        #expect(store.takeDisabledReason == "Source is already on this destination")
+
+        store.selectOutput(topLeft)
+        #expect(store.selectedInputID == atemOut)
+    }
+
+    @Test("A source picked before a destination is kept for TAKE")
+    func sourceFirstSelectionIsKept() {
+        let store = makeDemoStore()
+        let source = PortNumber(protocolIndex: 5)!
+        let destination = PortNumber(protocolIndex: 1)!
+        store.clearSelection()
+
+        store.selectInput(source)
+        store.selectOutput(destination)
+
+        #expect(store.selectedInputID == source)
+        #expect(store.canTake)
+    }
+
+    @Test("The source highlight follows routes changed by another controller")
+    func sourceHighlightFollowsRemoteRouteChanges() {
+        let store = makeDemoStore()
+        let destination = PortNumber(protocolIndex: 1)!
+        store.clearSelection()
+        store.selectOutput(destination)
+
+        store.applyProtocolEvent(.videoOutputRouting([1: 6]))
+
+        #expect(store.selectedInputID == PortNumber(protocolIndex: 6))
+    }
+
+    @Test("A rejected take puts the highlight back on the live source")
+    func rejectedTakeRestoresLiveSource() {
+        let store = makeDemoStore()
+        let destination = PortNumber(protocolIndex: 1)!
+        let original = store.route(for: destination)
+        store.clearSelection()
+        store.selectOutput(destination)
+        store.selectInput(PortNumber(protocolIndex: 6)!)
+        store.requestTake()
+
+        store.applyProtocolEvent(.nak)
+
+        #expect(store.selectedInputID == original)
+    }
+
+    @Test("Route on source click routes immediately and is off by default")
+    func routeOnSourceClick() {
+        let store = makeDemoStore()
+        #expect(!store.routeOnSourceClick)
+        let destination = PortNumber(protocolIndex: 1)!
+        let source = PortNumber(protocolIndex: 6)!
+        store.clearSelection()
+        store.selectOutput(destination)
+
+        store.selectInput(source)
+        #expect(store.pendingRoute == nil)
+
+        store.routeOnSourceClick = true
+        store.selectOutput(destination)
+        store.selectInput(source)
+        #expect(store.pendingRoute?.route == Route(output: destination, input: source))
+    }
+
+    @Test("Route on source click ignores the source already on the destination")
+    func routeOnSourceClickIgnoresCurrentSource() {
+        let store = makeDemoStore()
+        store.routeOnSourceClick = true
+        let destination = PortNumber(protocolIndex: 2)!
+        store.clearSelection()
+        store.selectOutput(destination)
+        let current = store.route(for: destination)!
+        store.notice = nil
+
+        store.selectInput(current)
+
+        #expect(store.pendingRoute == nil)
+        #expect(store.notice == nil)
+    }
+
+    @Test("Route on source click never routes without a destination")
+    func routeOnSourceClickNeedsDestination() {
+        let store = makeDemoStore()
+        store.routeOnSourceClick = true
+        store.clearSelection()
+
+        store.selectInput(PortNumber(protocolIndex: 6)!)
+
+        #expect(store.pendingRoute == nil)
+        #expect(store.selectedInputID == PortNumber(protocolIndex: 6))
+    }
+
     @Test("Host and routing preferences persist through relaunch")
     func settingsPersistence() {
         let fixture = makeFixture()
         fixture.store.host = "router.local"
         fixture.store.reconnectAutomatically = false
         fixture.store.confirmBeforeTake = true
+        fixture.store.routeOnSourceClick = true
 
         let reloaded = RouterStore(
             defaults: fixture.defaults,
@@ -156,6 +268,7 @@ struct InteractionSemanticsTests {
         #expect(reloaded.host == "router.local")
         #expect(!reloaded.reconnectAutomatically)
         #expect(reloaded.confirmBeforeTake)
+        #expect(reloaded.routeOnSourceClick)
     }
 
     @Test("Every icon offered by customization resolves to a macOS SF Symbol")
